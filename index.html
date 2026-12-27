@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <!-- 讓學生可透過「加入主畫面」將網頁變成手機桌面 App -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="期末考讀書計畫" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>1/18-20 期末考學生讀書進度排程表</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- 匯出截圖用 html2canvas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #f3f6fb;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* 補習／晚自習斜線遮罩背景 */
+    .busy-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(241, 245, 249, 0.9),
+        rgba(241, 245, 249, 0.9) 6px,
+        rgba(226, 232, 240, 0.65) 6px,
+        rgba(226, 232, 240, 0.65) 12px
+      );
+    }
+    /* 拖曳目標高亮 */
+    .drag-over {
+      background-color: #dbeafe !important;
+      outline: 2px dashed #3b82f6;
+      outline-offset: -2px;
+    }
+    .task-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+    .task-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px -2px rgba(15, 23, 42, 0.12);
+    }
+    .task-card.done {
+      opacity: 0.52;
+      text-decoration: line-through;
+    }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1440px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <!-- 左側標題與倒數 -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm">
+          考
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold text-slate-800 tracking-tight">期末考讀書進度排程</h1>
+            <span id="countdownBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+              距離 1/18 還有 -- 天
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 hidden sm:block">1/18～1/20 期末考｜支援自動存檔、拖曳改期、排除補習晚自習</p>
+        </div>
+      </div>
+
+      <!-- 中間科目篩選 -->
+      <div class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5" id="subjectFilters">
+        <!-- JS 動態渲染 -->
+      </div>
+
+      <!-- 右側工具按鈕 -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button onclick="openBusyModal()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1 transition">
+          <span>🗓️</span> 自訂補習/晚自習
+        </button>
+        <button onclick="openBackupModal()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 transition">
+          <span>🔄</span> 備份/繳交
+        </button>
+        <button onclick="exportCSV()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 hidden sm:flex items-center gap-1 transition">
+          <span>📊</span> 匯出 CSV
+        </button>
+        <button onclick="exportScreenshot()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center gap-1 transition">
+          <span>📸</span> 下載截圖
+        </button>
+      </div>
+    </div>
+
+    <!-- 次要篩選列：區分 考試 / 作業 / 自主讀書 -->
+    <div class="bg-slate-50 border-t border-slate-200/80 px-3 sm:px-5 py-1.5">
+      <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5 flex-wrap" id="categoryFilters">
+          <span class="text-slate-500 font-medium mr-1">顯示類型：</span>
+          <!-- JS 動態渲染 -->
+        </div>
+        <div class="flex items-center gap-2 text-[11px] text-slate-500">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> 考試（不可動）</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border-2 border-dashed border-sky-500 bg-sky-50"></span> 作業/報告</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> 自主讀書</span>
+          <span class="text-emerald-600 font-medium ml-2" id="saveIndicator">● 已自動存檔</span>
+        </div>
+      </div>
+    </div>
+  </header>
+    <!-- 左側主區：2026 年 12 月 / 2027 年 1 月行事曆（可截圖區域） -->
+    <section id="calendarCaptureArea" class="xl:col-span-9 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-0.5 shadow-sm">
+            <button onclick="changeMonth(-1)" id="prevMonthBtn" class="px-2 py-1 text-xs font-semibold rounded-lg hover:bg-slate-100 text-slate-600 transition">◀ 12月</button>
+            <h2 id="calendarTitle" class="text-sm sm:text-base font-bold text-slate-800 px-2">2027 年 1 月</h2>
+            <button onclick="changeMonth(1)" id="nextMonthBtn" class="px-2 py-1 text-xs font-semibold rounded-lg hover:bg-slate-100 text-slate-600 transition">1月 ▶</button>
+          </div>
+          <p class="text-[11px] text-slate-500">提示：卡片可「拖曳改期」，雙擊日期格可「快速新增」。</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openTaskModal(null)" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+            + 新增小目標 / 任務
+          </button>
+          <button onclick="undoAction()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition">
+            ↩ 復原
+          </button>
+        </div>
+      </div>
+
+      <!-- 星期標題 -->
+      <div class="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-bold text-slate-600">
+        <div class="py-2 text-rose-500">日</div>
+        <div class="py-2">一</div>
+        <div class="py-2">二</div>
+        <div class="py-2">三</div>
+        <div class="py-2">四</div>
+        <div class="py-2">五</div>
+        <div class="py-2 text-blue-600">六</div>
+      </div>
+
+      <!-- 日期格子 (支援手機橫向微捲動避免太擠) -->
+      <div class="overflow-x-auto">
+        <div id="calendarGrid" class="grid grid-cols-7 min-w-[780px] divide-x divide-y divide-slate-200 border-b border-slate-200">
+          <!-- JS 動態生成 2027 年 1 月格子 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側面板：待排程任務池 + 進度儀表板 + 目標拆解助手 -->
+    <aside class="xl:col-span-3 space-y-4">
+
+      <!-- 1. 個人學習儀表板 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <span>📊</span> 讀書進度儀表板
+          </h3>
+          <span id="completionRateText" class="text-xs font-bold text-blue-600">0%</span>
+        </div>
+
+        <!-- 總進度條 -->
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-3">
+          <div id="overallProgressBar" class="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- 數據卡片 -->
+        <div class="grid grid-cols-3 gap-2 text-center mb-3">
+          <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+            <div id="statTotal" class="text-lg font-bold text-slate-800">0</div>
+            <div class="text-[10px] text-slate-500">總任務數</div>
+          </div>
+          <div class="bg-emerald-50 rounded-xl p-2 border border-emerald-100">
+            <div id="statDone" class="text-lg font-bold text-emerald-600">0</div>
+            <div class="text-[10px] text-emerald-700">已完成</div>
+          </div>
+          <div class="bg-amber-50 rounded-xl p-2 border border-amber-100">
+            <div id="statOverload" class="text-lg font-bold text-amber-600">0</div>
+            <div class="text-[10px] text-amber-700">過載天數</div>
+          </div>
+        </div>
+
+        <!-- 各科進度條 -->
+        <div id="subjectProgressList" class="space-y-2 text-xs">
+          <!-- JS 動態生成 -->
+        </div>
+      </div>
+
+      <!-- 2. 待排程任務池 (Drag & Drop) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <span>📌</span> 待排程任務池
+          </h3>
+          <span id="poolCount" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600">0 筆</span>
+        </div>
+        <p class="text-[11px] text-slate-500 mb-3">拖曳下方卡片到左方月曆日期，或點擊「＋」快速新增小目標。</p>
+
+        <!-- 池子放置區（也可以把月曆上的卡片拖回來） -->
+        <div id="taskPool" data-date="pool"
+             ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event, 'pool')"
+             class="min-h-[120px] max-h-[300px] overflow-y-auto space-y-2 p-2 rounded-xl bg-slate-50 border border-dashed border-slate-300">
+          <!-- JS 動態生成 -->
+        </div>
+
+        <button onclick="openTaskModal('pool')" class="mt-3 w-full text-xs font-semibold py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 transition">
+          + 新增任務到待排程池
+        </button>
+      </div>
+
+      <!-- 3. 期末考倒數自動拆解助手 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+          <span>🪄</span> 小目標自動拆解助手
+        </h3>
+        <p class="text-[11px] text-slate-500 mb-3">怕目標太大太籠統？輸入單元範圍，自動幫你切成 30～40 分鐘的小任務丟入排程池！</p>
+        <div class="space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <select id="splitSubject" class="rounded-lg border border-slate-200 px-2 py-1.5 bg-slate-50 focus:outline-none focus:border-blue-500">
+              <option value="國文">國文</option>
+              <option value="英文" selected>英文</option>
+              <option value="數學">數學</option>
+              <option value="歷史">歷史</option>
+              <option value="地理">地理</option>
+              <option value="公民">公民</option>
+              <option value="生物">生物</option>
+              <option value="物理">物理</option>
+            </select>
+            <select id="splitParts" class="rounded-lg border border-slate-200 px-2 py-1.5 bg-slate-50 focus:outline-none focus:border-blue-500">
+              <option value="2">拆成 2 個小目標</option>
+              <option value="3" selected>拆成 3 個小目標</option>
+              <option value="4">拆成 4 個小目標</option>
+            </select>
+          </div>
+          <input id="splitTitle" type="text" placeholder="例：英文 L5 單字與課文" class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-slate-50 focus:outline-none focus:border-blue-500" />
+          <button onclick="autoSplitGoals()" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition shadow-sm">
+            一鍵拆解至待排程池
+          </button>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- 彈窗 1：新增 / 編輯任務 (含 Small & Specific 防呆引導) -->
+  <div id="taskModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 id="taskModalTitle" class="font-bold text-slate-800 text-sm">新增讀書小目標 / 任務</h3>
+        <button onclick="closeModal('taskModal')" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs">
+        <input type="hidden" id="editTaskId" />
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">任務名稱（請寫「具體範圍＋動作」）</label>
+          <input id="taskTitleInput" type="text" oninput="checkGoalSpecificity()"
+                 placeholder="例：英文 L5 單字 20 個（背誦）"
+                 class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+          <p id="goalHint" class="mt-1 text-[11px] text-slate-500">💡 好目標範例：數學習作 P.12-14、國文 L6 注釋 15 個</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">科目</label>
+            <select id="taskSubjectInput" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white focus:outline-none focus:border-blue-500">
+              <option value="國文">國文</option>
+              <option value="英文">英文</option>
+              <option value="數學">數學</option>
+              <option value="歷史">歷史</option>
+              <option value="地理">地理</option>
+              <option value="公民">公民</option>
+              <option value="生物">生物</option>
+              <option value="物理">物理</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">任務類型</label>
+            <select id="taskCategoryInput" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white focus:outline-none focus:border-blue-500">
+              <option value="study">🟢 自主讀書計畫</option>
+              <option value="homework">🔵 作業 / 報告 (有死線)</option>
+              <option value="exam">🔴 考試 (不可移動)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">預估時間 (分鐘)</label>
+            <input id="taskDurationInput" type="number" min="10" max="240" step="5" value="30" oninput="checkGoalSpecificity()"
+                   class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">排程日期</label>
+            <select id="taskDateInput" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white focus:outline-none focus:border-blue-500">
+              <!-- JS 動態填入 2027/1/1 - 1/31 + 待排程池 -->
+            </select>
+          </div>
+        </div>
+
+        <!-- 過大目標警告框 -->
+        <div id="bigGoalWarning" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-800 flex items-start justify-between gap-2">
+          <div>
+            <p class="font-bold text-[11px]">⚠️ 這個目標有點大囉！</p>
+            <p class="text-[11px] mt-0.5">單次超過 60 分鐘容易分心，建議拆成兩個小目標比較容易完成。</p>
+          </div>
+          <button type="button" onclick="splitCurrentModalTask()" class="shrink-0 px-2 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold text-[10px]">
+            對半拆解
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <button id="deleteTaskBtn" onclick="deleteEditingTask()" class="hidden text-rose-600 hover:text-rose-700 font-semibold px-2 py-1.5 rounded-lg hover:bg-rose-50">
+            🗑️ 刪除任務
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button onclick="closeModal('taskModal')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">取消</button>
+            <button onclick="saveTaskFromModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm">儲存任務</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：補習／晚自習（不可用時間）設定 -->
+  <div id="busyModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 class="font-bold text-slate-800 text-sm">🗓️ 排除補習與晚自習時間</h3>
+        <button onclick="closeModal('busyModal')" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">平日預設可讀書 (分鐘/天)</label>
+            <input id="defaultWeekdayMins" type="number" min="30" max="480" step="15" value="150" class="w-full rounded-xl border border-slate-300 px-3 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">假日預設可讀書 (分鐘/天)</label>
+            <input id="defaultWeekendMins" type="number" min="60" max="600" step="30" value="300" class="w-full rounded-xl border border-slate-300 px-3 py-1.5" />
+          </div>
+        </div>
+        <div>
+          <p class="font-semibold text-slate-700 mb-2">勾選每週固定有「補習 / 晚自習 / 社團」的日子：</p>
+          <p class="text-[11px] text-slate-500 mb-2">勾選的日子將顯示斜線遮罩，並自動扣除當日 90 分鐘可用時間。</p>
+          <div id="busyWeekdaysList" class="grid grid-cols-1 gap-1.5">
+            <!-- JS 動態生成 -->
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button onclick="closeModal('busyModal')" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 font-medium">取消</button>
+          <button onclick="saveBusySettings()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold">套用設定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：備份代碼 / 跨裝置同步 / 繳交給老師 -->
+  <div id="backupModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 class="font-bold text-slate-800 text-sm">🔄 備份、跨裝置還原與繳交給老師</h3>
+        <button onclick="closeModal('backupModal')" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <p class="text-slate-600">你的進度已自動儲存在這台裝置。若要<strong>換手機/電腦繼續排</strong>，或<strong>把進度交給老師批改</strong>，請複製下方代碼：</p>
+        <textarea id="backupCodeBox" rows="5" class="w-full rounded-xl border border-slate-300 p-2.5 font-mono text-[11px] bg-slate-50 focus:outline-none focus:border-blue-500"></textarea>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="copyBackupCode()" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+            📋 複製我的計畫代碼
+          </button>
+          <button onclick="importBackupCode()" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold">
+            📥 貼上代碼還原 / 檢視
+          </button>
+        </div>
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
+          <span class="text-[11px] text-slate-400">需要重新開始？</span>
+          <button onclick="resetDemoData()" class="text-[11px] text-rose-600 hover:underline font-medium">重設為官方範例資料</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 輕量提示 Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-[60]">
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'student_study_planner_2027_jan_v3';
+
+    const SUBJECT_COLORS = {
+      '國文': 'bg-rose-100 text-rose-700 border-rose-200',
+      '英文': 'bg-blue-100 text-blue-700 border-blue-200',
+      '數學': 'bg-indigo-100 text-indigo-700 border-indigo-200',
+      '歷史': 'bg-amber-100 text-amber-800 border-amber-200',
+      '地理': 'bg-orange-100 text-orange-700 border-orange-200',
+      '公民': 'bg-yellow-100 text-yellow-800 border-yellow-200',
+      '生物': 'bg-emerald-100 text-emerald-700 border-emerald-200',
+      '物理': 'bg-cyan-100 text-cyan-700 border-cyan-200',
+      '其他': 'bg-slate-100 text-slate-700 border-slate-200'
+    };
+
+    const ALL_SUBJECTS = ['國文', '英文', '數學', '歷史', '地理', '公民', '生物', '物理'];
+
+    const WEEKDAY_NAMES = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+    // 預設範例資料（高中生 8 科：包含 1/18~1/20 期末考、作業死線與小目標範例）
+    const DEFAULT_STATE = {
+      tasks: [
+        { id: 't1', title: '期末考：國文、英文、歷史', subject: '國文', category: 'exam', duration: 90, date: '2027-01-18', done: false },
+        { id: 't2', title: '期末考：數學、物理、地理', subject: '數學', category: 'exam', duration: 90, date: '2027-01-19', done: false },
+        { id: 't3', title: '期末考：生物、公民', subject: '生物', category: 'exam', duration: 90, date: '2027-01-20', done: false },
+        { id: 't4', title: '英文 L5 單字 20 個（背誦）', subject: '英文', category: 'study', duration: 30, date: '2027-01-04', done: true },
+        { id: 't5', title: '數學習作 P.12-14 繳交', subject: '數學', category: 'homework', duration: 40, date: '2027-01-06', done: false },
+        { id: 't6', title: '國文 L6 注釋 15 個（精讀）', subject: '國文', category: 'study', duration: 25, date: '2027-01-08', done: false },
+        { id: 't7', title: '生物細胞分裂實驗報告定稿', subject: '生物', category: 'homework', duration: 45, date: '2027-01-12', done: false },
+        { id: 't8', title: '物理牛頓運動定律題目 10 題', subject: '物理', category: 'study', duration: 40, date: 'pool', done: false },
+        { id: 't9', title: '歷史 Ch3 時間軸重點整理', subject: '歷史', category: 'study', duration: 35, date: 'pool', done: false },
+        { id: 't10', title: '地理等高線圖判讀練習', subject: '地理', category: 'study', duration: 30, date: 'pool', done: false },
+        { id: 't11', title: '公民經濟學供給需求筆記', subject: '公民', category: 'study', duration: 30, date: 'pool', done: false }
+      ],
+      busySettings: {
+        defaultWeekdayMins: 150,
+        defaultWeekendMins: 300,
+        // 預設不勾選任何補習或晚自習，避免學生誤以為不能更改
+        weekdays: {
+          0: { enabled: false, label: '' },
+          1: { enabled: false, label: '' },
+          2: { enabled: false, label: '' },
+          3: { enabled: false, label: '' },
+          4: { enabled: false, label: '' },
+          5: { enabled: false, label: '' },
+          6: { enabled: false, label: '' }
+        }
+      }
+    };
+
+    let state = loadState();
+    let historyStack = [];
+    let currentSubjectFilter = '全部';
+    let currentCategoryFilter = '全部';
+    let currentViewYear = 2027;
+    let currentViewMonth = 0; // 0 = 1月 (預設), 11 = 12月 (2026)
+    let draggedTaskId = null;
+
+    // 載入 LocalStorage
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.tasks)) return parsed;
+        }
+      } catch (e) {
+        console.warn('無法讀取存檔，使用預設資料');
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        const el = document.getElementById('saveIndicator');
+        el.textContent = '● 已自動存檔 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+      } catch (e) {
+        console.warn('自動存檔失敗');
+      }
+    }
+
+    function pushHistory() {
+      historyStack.push(JSON.stringify(state));
+      if (historyStack.length > 20) historyStack.shift();
+    }
+
+    function undoAction() {
+      if (historyStack.length === 0) {
+        showToast('沒有可以復原的操作囉');
+        return;
+      }
+      state = JSON.parse(historyStack.pop());
+      saveState();
+      renderAll();
+      showToast('已復原上一步');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.opacity = '1';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 2200);
+    }
+
+    // ==============================
+    // 2. 初始化與倒數計算
+    // ==============================
+    function updateCountdown() {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const examDate = new Date(2027, 0, 18); // 2027/01/18
+      const diffDays = Math.ceil((examDate - today) / (1000 * 60 * 60 * 24));
+      const badge = document.getElementById('countdownBadge');
+      if (diffDays > 0) {
+        badge.textContent = `距離 1/18 期末考還有 ${diffDays} 天`;
+      } else if (diffDays >= -2) {
+        badge.textContent = '🔥 期末考進行中！加油！';
+      } else {
+        badge.textContent = '期末考已完成 🎉';
+      }
+    }
+
+    function populateDateSelect() {
+      const sel = document.getElementById('taskDateInput');
+      sel.innerHTML = `<option value="pool">📌 待排程任務池</option>`;
+      // 支援 2026 年 12 月最後一週 (12/27-12/31)
+      for (let d = 27; d <= 31; d++) {
+        const ds = `2026-12-${String(d).padStart(2, '0')}`;
+        sel.innerHTML += `<option value="${ds}">12/${d} (考前衝刺)</option>`;
+      }
+      // 支援 2027 年 1 月全部日期
+      for (let d = 1; d <= 31; d++) {
+        const ds = `2027-01-${String(d).padStart(2, '0')}`;
+        const label = d >= 18 && d <= 20 ? `1/${d} (期末考)` : `1/${d}`;
+        sel.innerHTML += `<option value="${ds}">${label}</option>`;
+      }
+    }
+
+    function changeMonth(delta) {
+      if (delta === -1) {
+        currentViewYear = 2026;
+        currentViewMonth = 11;
+      } else {
+        currentViewYear = 2027;
+        currentViewMonth = 0;
+      }
+      renderCalendar();
+    }
+
+    // ==============================
+    // 3. 篩選列渲染
+    // ==============================
+    function renderFilters() {
+      const subjects = ['全部', ...ALL_SUBJECTS];
+      const sf = document.getElementById('subjectFilters');
+      sf.innerHTML = subjects.map(s => `
+        <button onclick="setSubjectFilter('${s}')"
+          class="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap transition border ${
+            currentSubjectFilter === s
+              ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+          }">${s}</button>
+      `).join('');
+
+      const categories = [
+        { id: '全部', label: '全部類型' },
+        { id: 'exam', label: '🔴 考試' },
+        { id: 'homework', label: '🔵 作業/報告' },
+        { id: 'study', label: '🟢 自主讀書' }
+      ];
+      const cf = document.getElementById('categoryFilters');
+      cf.innerHTML = `<span class="text-slate-500 font-medium mr-1">顯示類型：</span>` + categories.map(c => `
+        <button onclick="setCategoryFilter('${c.id}')"
+          class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full transition border ${
+            currentCategoryFilter === c.id
+              ? 'bg-blue-600 text-white border-blue-600'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+          }">${c.label}</button>
+      `).join('');
+    }
+
+    function setSubjectFilter(s) { currentSubjectFilter = s; renderAll(); }
+    function setCategoryFilter(c) { currentCategoryFilter = c; renderAll(); }
+
+    // 判斷任務是否符合篩選條件
+    function matchesFilter(task) {
+      if (currentSubjectFilter !== '全部' && task.subject !== currentSubjectFilter) return false;
+      if (currentCategoryFilter !== '全部' && task.category !== currentCategoryFilter) return false;
+      return true;
+    }
+
+    // ==============================
+    // 4. 任務卡片 HTML
+    // ==============================
+    function createTaskCardHTML(task) {
+      const subjectClass = SUBJECT_COLORS[task.subject] || SUBJECT_COLORS['其他'];
+      const isExam = task.category === 'exam';
+      const isHomework = task.category === 'homework';
+
+      let cardStyle = 'bg-white border border-slate-200 border-l-4 border-l-emerald-500';
+      let typeBadge = '<span class="text-[9px] font-bold px-1 rounded bg-emerald-100 text-emerald-700">讀</span>';
+      if (isExam) {
+        cardStyle = 'bg-rose-50 border border-rose-300 border-l-4 border-l-rose-500';
+        typeBadge = '<span class="text-[9px] font-bold px-1 rounded bg-rose-500 text-white">考</span>';
+      } else if (isHomework) {
+        cardStyle = 'bg-sky-50/70 border border-dashed border-sky-400';
+        typeBadge = '<span class="text-[9px] font-bold px-1 rounded bg-sky-500 text-white">作</span>';
+      }
+
+      return `
+        <div draggable="true"
+             ondragstart="handleDragStart(event, '${task.id}')"
+             ondblclick="event.stopPropagation(); openTaskModal('${task.date}', '${task.id}')"
+             class="task-card rounded-lg p-1.5 text-[11px] leading-snug cursor-grab active:cursor-grabbing ${cardStyle} ${task.done ? 'done' : ''}">
+          <div class="flex items-start gap-1.5">
+            <input type="checkbox" ${task.done ? 'checked' : ''}
+                   onclick="event.stopPropagation(); toggleTaskDone('${task.id}')"
+                   class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1 flex-wrap mb-0.5">
+                ${typeBadge}
+                <span class="text-[9px] font-semibold px-1 rounded border ${subjectClass}">${task.subject}</span>
+                <span class="text-[9px] text-slate-400 ml-auto">${task.duration}分</span>
+              </div>
+              <div class="font-medium text-slate-800 break-words">${escapeHTML(task.title)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHTML(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    // ==============================
+    // 5. 渲染 2027 年 1 月月曆
+    // ==============================
+    function getAvailableMins(weekday) {
+      const isWeekend = (weekday === 0 || weekday === 6);
+      let base = isWeekend ? state.busySettings.defaultWeekendMins : state.busySettings.defaultWeekdayMins;
+      const busy = state.busySettings.weekdays[weekday];
+      if (busy && busy.enabled) {
+        base = Math.max(30, base - 90); // 補習/晚自習自動扣除 90 分鐘
+      }
+      return base;
+    }
+
+    function renderCalendar() {
+      const grid = document.getElementById('calendarGrid');
+      grid.innerHTML = '';
+
+      const titleEl = document.getElementById('calendarTitle');
+      const prevBtn = document.getElementById('prevMonthBtn');
+      const nextBtn = document.getElementById('nextMonthBtn');
+
+      const isDec = (currentViewYear === 2026 && currentViewMonth === 11);
+      titleEl.textContent = isDec ? '2026 年 12 月' : '2027 年 1 月';
+      prevBtn.disabled = isDec;
+      prevBtn.classList.toggle('opacity-40', isDec);
+      nextBtn.disabled = !isDec;
+      nextBtn.classList.toggle('opacity-40', !isDec);
+
+      const startWeekday = new Date(currentViewYear, currentViewMonth, 1).getDay();
+      const totalDays = new Date(currentViewYear, currentViewMonth + 1, 0).getDate();
+      let overloadDays = 0;
+
+      // 補齊月初空白格（若為 2027 年 1 月，直接補上 2026 年 12/27～12/31 讓下週直接可排！）
+      if (!isDec) {
+        for (let i = 0; i < startWeekday; i++) {
+          const prevDay = 27 + i;
+          const dateStr = `2026-12-${prevDay}`;
+          const dayAllTasks = state.tasks.filter(t => t.date === dateStr);
+          const dayVisibleTasks = dayAllTasks.filter(matchesFilter);
+          grid.innerHTML += `
+            <div data-date="${dateStr}"
+                 ondragover="handleDragOver(event)"
+                 ondragleave="handleDragLeave(event)"
+                 ondrop="handleDrop(event, '${dateStr}')"
+                 ondblclick="openTaskModal('${dateStr}')"
+                 class="min-h-[125px] p-1.5 flex flex-col gap-1 transition bg-slate-50/90 border-dashed">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-bold text-slate-400">12/${prevDay}</span>
+              </div>
+              <div class="flex-1 space-y-1">
+                ${dayVisibleTasks.map(createTaskCardHTML).join('')}
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        for (let i = 0; i < startWeekday; i++) {
+          grid.innerHTML += `<div class="min-h-[115px] bg-slate-50/60 p-1.5 text-slate-300 text-xs"></div>`;
+        }
+      }
+
+      for (let d = 1; d <= totalDays; d++) {
+        const dateObj = new Date(currentViewYear, currentViewMonth, d);
+        const weekday = dateObj.getDay();
+        const monthStr = String(currentViewMonth + 1).padStart(2, '0');
+        const dateStr = `${currentViewYear}-${monthStr}-${String(d).padStart(2, '0')}`;
+        const isExamDay = (!isDec && d >= 18 && d <= 20);
+        const busyInfo = state.busySettings.weekdays[weekday];
+        const isBusy = busyInfo && busyInfo.enabled;
+
+        const dayAllTasks = state.tasks.filter(t => t.date === dateStr);
+        const dayVisibleTasks = dayAllTasks.filter(matchesFilter);
+
+        // 計算當日讀書＋作業負荷（排除考試）
+        const studyMins = dayAllTasks
+          .filter(t => t.category !== 'exam')
+          .reduce((acc, t) => acc + Number(t.duration || 0), 0);
+        const maxMins = getAvailableMins(weekday);
+        const isOverload = studyMins > maxMins;
+        if (isOverload) overloadDays++;
+
+        const cellBg = isExamDay
+          ? 'bg-rose-50/70'
+          : (isBusy ? 'busy-hatch' : 'bg-white');
+
+        grid.innerHTML += `
+          <div data-date="${dateStr}"
+               ondragover="handleDragOver(event)"
+               ondragleave="handleDragLeave(event)"
+               ondrop="handleDrop(event, '${dateStr}')"
+               ondblclick="openTaskModal('${dateStr}')"
+               class="min-h-[125px] p-1.5 flex flex-col gap-1 transition ${cellBg} ${isExamDay ? 'ring-1 ring-inset ring-rose-300' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1">
+                <span class="text-xs font-bold ${
+                  isExamDay ? 'bg-rose-600 text-white px-1.5 py-0.5 rounded-md' : (weekday === 0 ? 'text-rose-500' : weekday === 6 ? 'text-blue-600' : 'text-slate-700')
+                }">${d}</span>
+                ${isExamDay ? '<span class="text-[9px] font-bold text-rose-700">期末考</span>' : ''}
+                ${isBusy ? `<span class="text-[9px] font-semibold px-1 rounded bg-slate-200/90 text-slate-600">${escapeHTML(busyInfo.label || '補/自習')}</span>` : ''}
+              </div>
+              <span class="text-[9px] font-semibold ${isOverload ? 'text-amber-700 bg-amber-100 px-1 rounded' : 'text-slate-400'}">
+                ${isOverload ? '⚠️' : ''}${studyMins}/${maxMins}分
+              </span>
+            </div>
+            <div class="flex-1 space-y-1">
+              ${dayVisibleTasks.map(createTaskCardHTML).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      document.getElementById('statOverload').textContent = overloadDays;
+    }
+
+    // ==============================
+    // 6. 渲染待排程池與儀表板
+    // ==============================
+    function renderPoolAndDashboard() {
+      const poolTasks = state.tasks.filter(t => t.date === 'pool' && matchesFilter(t));
+      const poolEl = document.getElementById('taskPool');
+      document.getElementById('poolCount').textContent = `${poolTasks.length} 筆`;
+
+      if (poolTasks.length === 0) {
+        poolEl.innerHTML = `<div class="text-center text-[11px] text-slate-400 py-6">目前沒有待排程的任務<br/>太棒了，都排好了！</div>`;
+      } else {
+        poolEl.innerHTML = poolTasks.map(createTaskCardHTML).join('');
+      }
+
+      // 儀表板統計（排除考試，專注學生可控制的讀書與作業）
+      const actionable = state.tasks.filter(t => t.category !== 'exam');
+      const doneCount = actionable.filter(t => t.done).length;
+      const totalCount = actionable.length;
+      const rate = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
+
+      document.getElementById('statTotal').textContent = totalCount;
+      document.getElementById('statDone').textContent = doneCount;
+      document.getElementById('completionRateText').textContent = `${rate}%`;
+      document.getElementById('overallProgressBar').style.width = `${rate}%`;
+
+      // 各科進度
+      const subjects = ALL_SUBJECTS;
+      const listEl = document.getElementById('subjectProgressList');
+      listEl.innerHTML = subjects.map(sub => {
+        const subTasks = actionable.filter(t => t.subject === sub);
+        if (subTasks.length === 0) return '';
+        const subDone = subTasks.filter(t => t.done).length;
+        const pct = Math.round((subDone / subTasks.length) * 100);
+        return `
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-slate-700">${sub}</span>
+              <span class="text-slate-500">${subDone}/${subTasks.length} (${pct}%)</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-blue-500 rounded-full transition-all" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderFilters();
+      renderCalendar();
+      renderPoolAndDashboard();
+    }
+
+    // ==============================
+    // 7. 拖曳互動 (Drag & Drop)
+    // ==============================
+    function handleDragStart(e, taskId) {
+      draggedTaskId = taskId;
+      e.dataTransfer.setData('text/plain', taskId);
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function handleDragOver(e) {
+      e.preventDefault();
+      e.currentTarget.classList.add('drag-over');
+    }
+
+    function handleDragLeave(e) {
+      e.currentTarget.classList.remove('drag-over');
+    }
+
+    function handleDrop(e, targetDate) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drag-over');
+      const taskId = e.dataTransfer.getData('text/plain') || draggedTaskId;
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      if (task.date === targetDate) return;
+
+      pushHistory();
+      task.date = targetDate;
+      saveState();
+      renderAll();
+      showToast(targetDate === 'pool' ? '已移回待排程池' : `已改期至 ${targetDate.slice(5).replace('-', '/')}`);
+    }
+
+    // ==============================
+    // 8. 任務勾選與新增／編輯／拆解
+    // ==============================
+    function toggleTaskDone(taskId) {
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      pushHistory();
+      task.done = !task.done;
+      saveState();
+      renderAll();
+    }
+
+    function openTaskModal(defaultDate, taskId = null) {
+      const modal = document.getElementById('taskModal');
+      const delBtn = document.getElementById('deleteTaskBtn');
+      document.getElementById('editTaskId').value = taskId || '';
+
+      if (taskId) {
+        const t = state.tasks.find(x => x.id === taskId);
+        if (!t) return;
+        document.getElementById('taskModalTitle').textContent = '編輯任務 / 小目標';
+        document.getElementById('taskTitleInput').value = t.title;
+        document.getElementById('taskSubjectInput').value = t.subject;
+        document.getElementById('taskCategoryInput').value = t.category;
+        document.getElementById('taskDurationInput').value = t.duration;
+        document.getElementById('taskDateInput').value = t.date;
+        delBtn.classList.remove('hidden');
+      } else {
+        document.getElementById('taskModalTitle').textContent = '新增讀書小目標 / 任務';
+        document.getElementById('taskTitleInput').value = '';
+        document.getElementById('taskSubjectInput').value = currentSubjectFilter !== '全部' ? currentSubjectFilter : '英文';
+        document.getElementById('taskCategoryInput').value = 'study';
+        document.getElementById('taskDurationInput').value = 30;
+        document.getElementById('taskDateInput').value = defaultDate || 'pool';
+        delBtn.classList.add('hidden');
+      }
+
+      checkGoalSpecificity();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const m = document.getElementById(id);
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    // Small & Specific 目標檢查防呆
+    function checkGoalSpecificity() {
+      const title = document.getElementById('taskTitleInput').value.trim();
+      const duration = Number(document.getElementById('taskDurationInput').value || 0);
+      const hint = document.getElementById('goalHint');
+      const warning = document.getElementById('bigGoalWarning');
+
+      if (title.length > 0 && title.length <= 4) {
+        hint.textContent = '⚠️ 名稱好像有點籠統喔！試著加上「單元、頁數或題數」';
+        hint.className = 'mt-1 text-[11px] text-amber-600 font-medium';
+      } else {
+        hint.textContent = '💡 好目標範例：數學習作 P.12-14、國文 L6 注釋 15 個';
+        hint.className = 'mt-1 text-[11px] text-slate-500';
+      }
+
+      if (duration > 60) {
+        warning.classList.remove('hidden');
+      } else {
+        warning.classList.add('hidden');
+      }
+    }
+
+    // 一鍵對半拆解過大目標
+    function splitCurrentModalTask() {
+      const title = document.getElementById('taskTitleInput').value.trim() || '讀書任務';
+      const subject = document.getElementById('taskSubjectInput').value;
+      const category = document.getElementById('taskCategoryInput').value;
+      const duration = Math.max(20, Math.round(Number(document.getElementById('taskDurationInput').value || 60) / 2));
+      const date = document.getElementById('taskDateInput').value;
+
+      pushHistory();
+      state.tasks.push(
+        { id: 't_' + Date.now() + '_1', title: `${title} (前半)`, subject, category, duration, date, done: false },
+        { id: 't_' + Date.now() + '_2', title: `${title} (後半)`, subject, category, duration, date: 'pool', done: false }
+      );
+      saveState();
+      closeModal('taskModal');
+      renderAll();
+      showToast('已對半拆解為兩個小目標！');
+    }
+
+    function saveTaskFromModal() {
+      const id = document.getElementById('editTaskId').value;
+      const title = document.getElementById('taskTitleInput').value.trim();
+      if (!title) {
+        showToast('請輸入具體的任務名稱');
+        return;
+      }
+      const subject = document.getElementById('taskSubjectInput').value;
+      const category = document.getElementById('taskCategoryInput').value;
+      const duration = Math.max(10, Number(document.getElementById('taskDurationInput').value || 30));
+      const date = document.getElementById('taskDateInput').value;
+
+      pushHistory();
+      if (id) {
+        const t = state.tasks.find(x => x.id === id);
+        if (t) Object.assign(t, { title, subject, category, duration, date });
+      } else {
+        state.tasks.push({
+          id: 't_' + Date.now(),
+          title, subject, category, duration, date, done: false
+        });
+      }
+      saveState();
+      closeModal('taskModal');
+      renderAll();
+      showToast(id ? '已更新任務' : '已新增小目標！');
+    }
+
+    function deleteEditingTask() {
+      const id = document.getElementById('editTaskId').value;
+      if (!id) return;
+      pushHistory();
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      saveState();
+      closeModal('taskModal');
+      renderAll();
+      showToast('已刪除任務');
+    }
+
+    // 自動拆解助手
+    function autoSplitGoals() {
+      const subject = document.getElementById('splitSubject').value;
+      const parts = Number(document.getElementById('splitParts').value);
+      const baseTitle = document.getElementById('splitTitle').value.trim() || `${subject} 期末考範圍複習`;
+
+      pushHistory();
+      for (let i = 1; i <= parts; i++) {
+        state.tasks.push({
+          id: 't_' + Date.now() + '_' + i,
+          title: `${baseTitle} (${i}/${parts})`,
+          subject,
+          category: 'study',
+          duration: 30,
+          date: 'pool',
+          done: false
+        });
+      }
+      document.getElementById('splitTitle').value = '';
+      saveState();
+      renderAll();
+      showToast(`已拆成 ${parts} 個 30 分鐘小目標放入待排程池！`);
+    }
+
+    // ==============================
+    // 9. 補習與晚自習設定
+    // ==============================
+    function openBusyModal() {
+      document.getElementById('defaultWeekdayMins').value = state.busySettings.defaultWeekdayMins;
+      document.getElementById('defaultWeekendMins').value = state.busySettings.defaultWeekendMins;
+      const list = document.getElementById('busyWeekdaysList');
+      list.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(wd => {
+        const info = state.busySettings.weekdays[wd] || { enabled: false, label: '' };
+        return `
+          <div class="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200">
+            <input type="checkbox" id="busy_chk_${wd}" ${info.enabled ? 'checked' : ''} class="rounded text-blue-600" />
+            <label for="busy_chk_${wd}" class="font-semibold text-slate-700 w-10">${WEEKDAY_NAMES[wd]}</label>
+            <input type="text" id="busy_lbl_${wd}" value="${escapeHTML(info.label)}" placeholder="備註（如：數學補習）"
+                   class="flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] bg-white" />
+          </div>
+        `;
+      }).join('');
+      const m = document.getElementById('busyModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function saveBusySettings() {
+      pushHistory();
+      state.busySettings.defaultWeekdayMins = Math.max(30, Number(document.getElementById('defaultWeekdayMins').value || 150));
+      state.busySettings.defaultWeekendMins = Math.max(60, Number(document.getElementById('defaultWeekendMins').value || 300));
+      for (let wd = 0; wd <= 6; wd++) {
+        state.busySettings.weekdays[wd] = {
+          enabled: document.getElementById(`busy_chk_${wd}`).checked,
+          label: document.getElementById(`busy_lbl_${wd}`).value.trim()
+        };
+      }
+      saveState();
+      closeModal('busyModal');
+      renderAll();
+      showToast('已更新補習／晚自習時間與每日上限！');
+    }
+
+    // ==============================
+    // 10. 備份代碼、匯出 CSV、匯出截圖
+    // ==============================
+    function openBackupModal() {
+      document.getElementById('backupCodeBox').value = JSON.stringify(state);
+      const m = document.getElementById('backupModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function copyBackupCode() {
+      const box = document.getElementById('backupCodeBox');
+      box.select();
+      document.execCommand('copy');
+      showToast('已複製計畫代碼！可貼到 LINE Keep 或繳交給老師');
+    }
+
+    function importBackupCode() {
+      try {
+        const raw = document.getElementById('backupCodeBox').value.trim();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.tasks)) throw new Error('格式錯誤');
+        pushHistory();
+        state = parsed;
+        saveState();
+        closeModal('backupModal');
+        renderAll();
+        showToast('成功還原計畫進度！');
+      } catch (e) {
+        showToast('代碼格式不正確，請確認是否完整複製');
+      }
+    }
+
+    function resetDemoData() {
+      pushHistory();
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      saveState();
+      closeModal('backupModal');
+      renderAll();
+      showToast('已重設為官方範例資料');
+    }
+
+    function exportCSV() {
+      const headers = ['日期', '科目', '類型', '任務名稱', '預估分鐘', '已完成'];
+      const typeMap = { study: '自主讀書', homework: '作業/報告', exam: '考試' };
+      const rows = state.tasks.map(t => [
+        t.date === 'pool' ? '待排程池' : t.date,
+        t.subject,
+        typeMap[t.category] || t.category,
+        `"${t.title.replace(/"/g, '""')}"`,
+        t.duration,
+        t.done ? '是' : '否'
+      ]);
+      const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '期末考讀書進度表.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出 CSV 試算表！');
+    }
+
+    function exportScreenshot() {
+      const target = document.getElementById('calendarCaptureArea');
+      showToast('正在產生截圖，請稍候...');
+      html2canvas(target, { scale: 2, backgroundColor: '#ffffff' }).then(canvas => {
+        const a = document.createElement('a');
+        a.download = '1月期末考讀書計畫.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+        showToast('截圖已下載！可直接上傳 Classroom 繳交');
+      }).catch(() => {
+        showToast('截圖產生失敗，請稍後再試');
+      });
+    }
+
+    // 啟動初始化
+    window.onload = function () {
+      updateCountdown();
+      populateDateSelect();
+      renderAll();
+    };
+  </script>
+</body>
+</html>
